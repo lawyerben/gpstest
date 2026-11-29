@@ -12,7 +12,7 @@ android {
         targetSdkVersion 36
         multiDexEnabled true
         // versionCode scheme - first two digits are minSdkVersion, last three digits are build number
-        versionCode 24111
+        versionCode 24112
         versionName "3.11.0"
 
         vectorDrawables.useSupportLibrary = true
