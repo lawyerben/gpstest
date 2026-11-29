@@ -98,6 +98,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private var groundTruthMarker: Marker? = null
     private var errorLine: Polyline? = null
     private var lastLocation: Location? = null
+    private var latestRawLocation: Location? = null
     private var pathLines: MutableList<Polyline> = ArrayList()
     private var rawPathSegments: MutableList<Pair<Location, Location>> = ArrayList()
     private var gcj02CorrectionEnabled: Boolean = true
@@ -142,6 +143,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         googleMapView = gMapView
 
         lastLocation = null
+        latestRawLocation = null
         this.savedInstanceState = savedInstanceState
         useOsmLayer = isOsmSelectedInPrefs()
         gcj02CorrectionEnabled = isGcj02CorrectionEnabledInPrefs()
@@ -351,7 +353,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
 
     private fun refreshGoogleMapOverlaysForCoordinateMode() {
         val googleMap = map ?: return
-        val currentLoc = lastLocation
+        val currentLoc = latestRawLocation ?: lastLocation
         if (currentLoc != null) {
             val displayLoc = toGoogleLocation(currentLoc)
             listener?.onLocationChanged(displayLoc)
@@ -610,6 +612,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     }
 
     private fun onLocationChanged(loc: Location) {
+        latestRawLocation = loc
         // Always update embedded OSM view if initialized
         osmMap?.onLocationChanged(loc)
 
