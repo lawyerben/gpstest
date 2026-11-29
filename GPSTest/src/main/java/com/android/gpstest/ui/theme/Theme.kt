@@ -21,16 +21,11 @@ import androidx.compose.material.lightColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// TODO - For more theme colors and dark mode see:
-// * https://material.io/design/color/the-color-system.html#tools-for-picking-colors
-// * https://material.io/resources/color/#!/?view.left=0&view.right=1&primary.color=3f50b5&primary.text.color=ffffff
-// * https://material.io/blog/android-material-theme-color
-// * https://material.io/blog/android-dark-theme-tutorial
-// * https://material.io/blog/material-theme-builder
-// Issue #277
-
 private val Purple500 = Color(0xFF3F51B5)
 private val Purple700 = Color(0xFF303F9F)
+private val IndigoAccent = Color(0xFF757DE8)
+private val DarkBackground = Color(0xFF121212)
+private val DarkSurface = Color(0xFF1E1E1E)
 
 private val lightColors = lightColors(
     primary = Purple500,
@@ -38,8 +33,12 @@ private val lightColors = lightColors(
 )
 
 private val darkColors = darkColors(
-    primary = Purple500,
-    primaryVariant = Purple700
+    primary = IndigoAccent,
+    primaryVariant = Purple700,
+    background = DarkBackground,
+    surface = DarkSurface,
+    onBackground = Color(0xDEFFFFFF),
+    onSurface = Color(0xDEFFFFFF)
 )
 
 @Composable
@@ -48,7 +47,6 @@ fun AppTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        // isSystemInDarkTheme()
         colors = if (darkTheme) darkColors else lightColors,
     ) {
         content()

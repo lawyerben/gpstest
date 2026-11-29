@@ -18,14 +18,19 @@ package com.android.gpstest.ui
 
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.location.Location
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
@@ -41,11 +46,14 @@ import com.android.gpstest.map.MapConstants
 import com.android.gpstest.map.MapViewModelController
 import com.android.gpstest.map.MapViewModelController.MapInterface
 import com.android.gpstest.map.OnMapClickListener
+import com.android.gpstest.map.OsmVectorMapView
+import com.android.gpstest.util.CoordinateTransformUtils
 import com.android.gpstest.util.MapUtils
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.GoogleMap.OnCameraChangeListener
 import com.google.android.gms.maps.GoogleMap.OnMapLongClickListener
 import com.google.android.gms.maps.GoogleMap.OnMyLocationButtonClickListener
@@ -59,6 +67,7 @@ import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
+import com.google.android.material.card.MaterialCardView
 import com.google.maps.android.SphericalUtil
 import com.google.maps.android.ktx.awaitMap
 import dagger.hilt.android.AndroidEntryPoint
@@ -75,8 +84,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private var savedInstanceState: Bundle? = null
     private var map: GoogleMap? = null
     private var latLng: LatLng? = null
-    private var listener //Used to update the map with new location
-            : OnLocationChangedListener? = null
+    private var listener: OnLocationChangedListener? = null
 
     // Camera control
     private var lastMapTouchTime: Long = 0
@@ -91,33 +99,110 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private var errorLine: Polyline? = null
     private var lastLocation: Location? = null
     private var pathLines: MutableList<Polyline> = ArrayList()
+    private var rawPathSegments: MutableList<Pair<Location, Location>> = ArrayList()
+    private var gcj02CorrectionEnabled: Boolean = true
     var mapController: MapViewModelController? = null
 
-    // Repository of location data that the service will observe, injected via Hilt
+    // Requirement 9: OSM toggle state and embedded HD MapLibre OSM view
+    private var useOsmLayer: Boolean = false
+    private var googleMapView: View? = null
+    private var osmContainer: FrameLayout? = null
+    private var osmMap: OsmVectorMapView? = null
+    private var layerToggleCard: MaterialCardView? = null
+    private var googleMapCover: View? = null
+
     @Inject
     lateinit var repository: LocationRepository
 
-    // Get a reference to the Job from the Flow so we can stop it from UI events
     private var locationFlow: Job? = null
     private var sensorFlow: Job? = null
 
-    // Preference listener that will cancel the above flows when the user turns off tracking via UI
     private val trackingListener: SharedPreferences.OnSharedPreferenceChangeListener =
-        PreferenceUtil.newStopTrackingListener ({ onGnssStopped() }, prefs)
+        PreferenceUtil.newStopTrackingListener({ onGnssStopped() }, prefs)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (PreferenceUtil.darkTheme(Application.app, prefs)) {
+            val args = arguments ?: Bundle()
+            if (!args.containsKey("MapOptions")) {
+                args.putParcelable(
+                    "MapOptions",
+                    GoogleMapOptions().backgroundColor(Color.parseColor("#121212"))
+                )
+                arguments = args
+            }
+        }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
-        val v = super.onCreateView(inflater, container, savedInstanceState)
+    ): View {
+        val gMapView = super.onCreateView(inflater, container, savedInstanceState)
+        googleMapView = gMapView
 
         lastLocation = null
+        this.savedInstanceState = savedInstanceState
+        useOsmLayer = isOsmSelectedInPrefs()
+        gcj02CorrectionEnabled = isGcj02CorrectionEnabledInPrefs()
 
         Application.prefs.registerOnSharedPreferenceChangeListener(trackingListener)
 
+        mapController = MapViewModelController(activity, this)
+
+        // Wrap Google Map view + dark loading cover + OSM container + Layer Toggle Button in a FrameLayout
+        val initialDark = PreferenceUtil.darkTheme(Application.app, prefs)
+        val darkBg = Color.parseColor("#121212")
+        val wrapper = FrameLayout(requireContext()).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            if (initialDark) setBackgroundColor(darkBg)
+        }
+        if (gMapView != null) {
+            if (initialDark) gMapView.setBackgroundColor(darkBg)
+            wrapper.addView(
+                gMapView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        val cover = View(requireContext()).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(darkBg)
+            elevation = dp(2).toFloat()
+            visibility = if (initialDark && !useOsmLayer) View.VISIBLE else View.GONE
+        }
+        googleMapCover = cover
+        wrapper.addView(cover)
+        if (initialDark && !useOsmLayer) {
+            cover.postDelayed({ revealGoogleMapCover() }, 3500L)
+        }
+
+        val osmHolder = FrameLayout(requireContext()).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            visibility = if (useOsmLayer) View.VISIBLE else View.GONE
+        }
+        osmContainer = osmHolder
+        wrapper.addView(osmHolder)
+
+        addLayerToggleButton(wrapper)
+
+        if (useOsmLayer) {
+            ensureOsmMapInitialized()
+            gMapView?.visibility = View.GONE
+        }
+
         if (isGooglePlayServicesInstalled) {
-            // Save the savedInstanceState
-            this.savedInstanceState = savedInstanceState
             val mapFragment = this
             lifecycle.coroutineScope.launchWhenCreated {
                 val googleMap = awaitMap()
@@ -125,52 +210,305 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
                 observeLocationUpdateStates()
             }
         } else {
-            val sp = Application.prefs
-            if (!sp.getBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, false)) {
-                val builder = AlertDialog.Builder(
-                    requireActivity()
-                )
-                builder.setMessage(getString(R.string.please_install_google_maps))
-                builder.setPositiveButton(
-                    getString(R.string.install)
-                ) { _, _ ->
-                    sp.edit().putBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, true).apply()
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(
-                            "market://details?id=com.google.android.apps.maps"
+            if (!useOsmLayer) {
+                val sp = Application.prefs
+                if (!sp.getBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, false)) {
+                    val builder = AlertDialog.Builder(requireActivity())
+                    builder.setMessage(getString(R.string.please_install_google_maps))
+                    builder.setPositiveButton(getString(R.string.install)) { _, _ ->
+                        sp.edit().putBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, true).apply()
+                        val intent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("market://details?id=com.google.android.apps.maps")
                         )
-                    )
-                    startActivity(intent)
+                        startActivity(intent)
+                    }
+                    builder.setNegativeButton(getString(R.string.no_thanks)) { _, _ ->
+                        sp.edit().putBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, true).apply()
+                    }
+                    builder.create().show()
                 }
-                builder.setNegativeButton(
-                    getString(R.string.no_thanks)
-                ) { _, _ ->
-                    sp.edit().putBoolean(MapConstants.PREFERENCE_SHOWED_DIALOG, true).apply()
-                }
-                val dialog = builder.create()
-                dialog.show()
+            }
+            @Suppress("OPT_IN_USAGE")
+            observeLocationUpdateStates()
+        }
+
+        return wrapper
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun addLayerToggleButton(parent: FrameLayout) {
+        val dark = PreferenceUtil.darkTheme(Application.app, prefs)
+        val card = MaterialCardView(requireContext()).apply {
+            radius = dp(4).toFloat()
+            cardElevation = dp(6).toFloat()
+            setCardBackgroundColor(if (dark) Color.parseColor("#E6262626") else Color.parseColor("#E6FFFFFF"))
+            val lp = FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.END)
+            // Position cleanly below the My Location button (top=12dp + 40dp + 12dp spacing = 64dp)
+            lp.setMargins(0, dp(64), dp(12), 0)
+            layoutParams = lp
+        }
+        val btn = ImageButton(requireContext()).apply {
+            setImageResource(R.drawable.ic_layers_24)
+            imageTintList = ColorStateList.valueOf(
+                if (useOsmLayer) Color.parseColor("#4285F4")
+                else if (dark) Color.WHITE else Color.parseColor("#616161")
+            )
+            background = null
+            contentDescription = "Switch map layer (Google Maps / OSM)"
+            setOnClickListener { showLayerSelectionDialog() }
+        }
+        card.addView(
+            btn,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        parent.addView(card)
+        layerToggleCard = card
+    }
+
+    private fun updateLayerToggleButtonStyle() {
+        val dark = PreferenceUtil.darkTheme(Application.app, prefs)
+        layerToggleCard?.let { card ->
+            card.setCardBackgroundColor(if (dark) Color.parseColor("#E6262626") else Color.parseColor("#E6FFFFFF"))
+            (card.getChildAt(0) as? ImageButton)?.imageTintList = ColorStateList.valueOf(
+                if (useOsmLayer) Color.parseColor("#4285F4")
+                else if (dark) Color.WHITE else Color.parseColor("#616161")
+            )
+        }
+    }
+
+    private fun ensureOsmMapInitialized() {
+        if (osmMap != null || osmContainer == null) {
+            return
+        }
+        val controller = OsmVectorMapView(
+            context = requireContext(),
+            modeProvider = { mapController?.mode ?: MapConstants.MODE_MAP },
+            allowGroundTruthChangeProvider = { mapController?.allowGroundTruthChange() ?: false },
+            groundTruthLocationProvider = { mapController?.groundTruthLocation },
+            onMapTapLocation = { loc ->
+                lastMapTouchTime = System.currentTimeMillis()
+                addGroundTruthMarker(loc)
+                onMapClickListener?.onMapClick(loc)
+            }
+        )
+        osmMap = controller
+        osmContainer!!.addView(controller.rootView)
+        controller.onCreate(null)
+        if (isStartedOrResumed()) {
+            controller.onStart()
+        }
+        if (isResumed) {
+            controller.onResume()
+        }
+        lastLocation?.let { controller.onLocationChanged(it) }
+        mapController?.groundTruthLocation?.let { controller.addGroundTruthMarker(it) }
+    }
+
+    private fun isStartedOrResumed(): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    private fun isGcj02CorrectionEnabledInPrefs(): Boolean {
+        return prefs.getBoolean(getString(R.string.pref_key_china_gcj02_correction), true)
+    }
+
+    private fun toGoogleLatLng(lat: Double, lon: Double): LatLng {
+        return if (gcj02CorrectionEnabled) {
+            val (gLat, gLon) = CoordinateTransformUtils.wgs84ToGcj02(lat, lon)
+            LatLng(gLat, gLon)
+        } else {
+            LatLng(lat, lon)
+        }
+    }
+
+    private fun toGoogleLatLng(loc: Location): LatLng =
+        toGoogleLatLng(loc.latitude, loc.longitude)
+
+    private fun toGoogleLocation(loc: Location): Location {
+        return if (gcj02CorrectionEnabled) {
+            CoordinateTransformUtils.wgs84ToGcj02Location(loc)
+        } else {
+            loc
+        }
+    }
+
+    private fun fromGoogleLatLngToWgs84(latLng: LatLng): Location {
+        val (wLat, wLon) = if (gcj02CorrectionEnabled) {
+            CoordinateTransformUtils.gcj02ToWgs84(latLng.latitude, latLng.longitude)
+        } else {
+            Pair(latLng.latitude, latLng.longitude)
+        }
+        return Location("OnMapClick").apply {
+            latitude = wLat
+            longitude = wLon
+        }
+    }
+
+    private fun refreshGoogleMapOverlaysForCoordinateMode() {
+        val googleMap = map ?: return
+        val currentLoc = lastLocation
+        if (currentLoc != null) {
+            val displayLoc = toGoogleLocation(currentLoc)
+            listener?.onLocationChanged(displayLoc)
+            val displayLatLng = LatLng(displayLoc.latitude, displayLoc.longitude)
+            this.latLng = displayLatLng
+            if (!useOsmLayer) {
+                val zoom = googleMap.cameraPosition.zoom
+                googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(displayLatLng, zoom))
             }
         }
-        mapController = MapViewModelController(activity, this)
-        return v
+        val gtLoc = mapController?.groundTruthLocation
+        if (gtLoc != null) {
+            val gtLatLng = toGoogleLatLng(gtLoc)
+            if (groundTruthMarker != null) {
+                groundTruthMarker!!.position = gtLatLng
+            }
+            if (errorLine != null && currentLoc != null) {
+                errorLine!!.points = listOf(gtLatLng, toGoogleLatLng(currentLoc))
+            }
+        }
+        if (rawPathSegments.isNotEmpty()) {
+            for (line in pathLines) {
+                line.remove()
+            }
+            pathLines = ArrayList()
+            for ((loc1, loc2) in rawPathSegments) {
+                val line = googleMap.addPolyline(
+                    PolylineOptions()
+                        .add(toGoogleLatLng(loc1), toGoogleLatLng(loc2))
+                        .color(Color.RED)
+                        .width(2.0f)
+                        .geodesic(true)
+                )
+                pathLines.add(line)
+            }
+        }
+    }
+
+    private fun getSavedMapTypeValue(): String {
+        return prefs.getString(
+            getString(R.string.pref_key_map_type),
+            GoogleMap.MAP_TYPE_NORMAL.toString()
+        ) ?: GoogleMap.MAP_TYPE_NORMAL.toString()
+    }
+
+    private fun isOsmSelectedInPrefs(): Boolean {
+        return getSavedMapTypeValue() == MAP_TYPE_OSM_VALUE
+    }
+
+    private fun showLayerSelectionDialog() {
+        val ctx = context ?: return
+        val entries = resources.getStringArray(R.array.map_type_entries)
+        val values = resources.getStringArray(R.array.map_type_values)
+        val currentValue = getSavedMapTypeValue()
+        val checkedIndex = values.indexOf(currentValue).coerceAtLeast(0)
+
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_map_type_title)
+            .setSingleChoiceItems(entries, checkedIndex) { dialog, which ->
+                if (which in values.indices) {
+                    val selectedValue = values[which]
+                    prefs.edit().putString(getString(R.string.pref_key_map_type), selectedValue).apply()
+                    applySelectedMapType(selectedValue, showToast = true, label = entries[which])
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun applySelectedMapType(selectedValue: String, showToast: Boolean = false, label: String? = null) {
+        val wantOsm = (selectedValue == MAP_TYPE_OSM_VALUE)
+        if (wantOsm != useOsmLayer) {
+            useOsmLayer = wantOsm
+            if (useOsmLayer) {
+                ensureOsmMapInitialized()
+                map?.cameraPosition?.let { pos ->
+                    val wgsCenter = fromGoogleLatLngToWgs84(pos.target)
+                    osmMap?.setCameraPosition(wgsCenter.latitude, wgsCenter.longitude, pos.zoom.toDouble())
+                }
+                googleMapView?.visibility = View.GONE
+                osmContainer?.visibility = View.VISIBLE
+                osmMap?.onStart()
+                osmMap?.onResume()
+            } else {
+                osmMap?.getCameraPosition()?.let { (lat, lon, zoom) ->
+                    map?.moveCamera(CameraUpdateFactory.newLatLngZoom(toGoogleLatLng(lat, lon), zoom.toFloat()))
+                }
+                osmMap?.onPause()
+                osmContainer?.visibility = View.GONE
+                googleMapView?.visibility = View.VISIBLE
+            }
+        }
+        if (!useOsmLayer && map != null && mapController?.mode == MapConstants.MODE_MAP) {
+            val googleType = selectedValue.toIntOrNull() ?: GoogleMap.MAP_TYPE_NORMAL
+            if (map!!.mapType != googleType) {
+                map!!.mapType = googleType
+            }
+        }
+        updateLayerToggleButtonStyle()
+        if (showToast && label != null && context != null) {
+            Toast.makeText(requireContext(), label, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (useOsmLayer) {
+            osmMap?.onStart()
+        }
     }
 
     override fun onSaveInstanceState(bundle: Bundle) {
-        bundle.putString(MapConstants.MODE, mapController!!.mode)
-        bundle.putBoolean(
-            MapConstants.ALLOW_GROUND_TRUTH_CHANGE,
-            mapController!!.allowGroundTruthChange()
-        )
-        if (mapController!!.groundTruthLocation != null) {
-            bundle.putParcelable(MapConstants.GROUND_TRUTH, mapController!!.groundTruthLocation)
+        mapController?.let { mc ->
+            bundle.putString(MapConstants.MODE, mc.mode)
+            bundle.putBoolean(MapConstants.ALLOW_GROUND_TRUTH_CHANGE, mc.allowGroundTruthChange())
+            if (mc.groundTruthLocation != null) {
+                bundle.putParcelable(MapConstants.GROUND_TRUTH, mc.groundTruthLocation)
+            }
         }
+        osmMap?.onSaveInstanceState(bundle)
         super.onSaveInstanceState(bundle)
     }
 
     override fun onResume() {
         checkMapPreferences()
+        updateLayerToggleButtonStyle()
+        if (useOsmLayer) {
+            osmMap?.onResume()
+        }
         super.onResume()
+    }
+
+    override fun onPause() {
+        osmMap?.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        osmMap?.onStop()
+        super.onStop()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        osmMap?.onLowMemory()
+    }
+
+    override fun onDestroyView() {
+        Application.prefs.unregisterOnSharedPreferenceChangeListener(trackingListener)
+        osmMap?.onDestroy()
+        osmMap = null
+        osmContainer = null
+        googleMapView = null
+        googleMapCover = null
+        layerToggleCard = null
+        super.onDestroyView()
     }
 
     override fun onClick(v: View) {}
@@ -180,21 +518,34 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         mapController!!.restoreState(savedInstanceState, arguments, groundTruthMarker == null)
         checkMapPreferences()
 
-        // Show the location on the map
         try {
             googleMap.isMyLocationEnabled = true
         } catch (e: SecurityException) {
             Log.e(mapController!!.mode, "Tried to initialize my location on Google Map - $e")
         }
-        // Set location source
         googleMap.setLocationSource(mapFragment)
-        // Listener for camera changes
         googleMap.setOnCameraChangeListener(mapFragment)
-        // Listener for map / My Location button clicks, to disengage map camera control
         googleMap.setOnMapClickListener(mapFragment)
         googleMap.setOnMapLongClickListener(mapFragment)
         googleMap.setOnMyLocationButtonClickListener(mapFragment)
         googleMap.uiSettings.isMapToolbarEnabled = false
+        googleMap.uiSettings.isCompassEnabled = true
+        googleMap.setOnMapLoadedCallback {
+            googleMapCover?.postDelayed({ revealGoogleMapCover() }, 200L)
+        }
+    }
+
+    private fun revealGoogleMapCover() {
+        val cover = googleMapCover ?: return
+        if (cover.visibility != View.VISIBLE) return
+        cover.animate()
+            .alpha(0f)
+            .setDuration(150L)
+            .withEndAction {
+                cover.visibility = View.GONE
+                cover.alpha = 1f
+            }
+            .start()
     }
 
     @ExperimentalCoroutinesApi
@@ -213,6 +564,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     @ExperimentalCoroutinesApi
     private fun onGnssStarted() {
         gotFix = false
+        osmMap?.resetFix()
         observeFlows()
     }
 
@@ -221,8 +573,6 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     }
 
     private fun cancelFlows() {
-        // Cancel updates (Note that these are canceled via trackingListener preference listener
-        // in the case where updates are stopped from the Activity UI switch.
         locationFlow?.cancel()
         sensorFlow?.cancel()
     }
@@ -236,14 +586,11 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     @ExperimentalCoroutinesApi
     private fun observeLocationFlow() {
         if (locationFlow?.isActive == true) {
-            // If we're already observing updates, don't register again
             return
         }
-        // Observe locations via Flow as they are generated by the repository
         locationFlow = repository.getLocations()
             .flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
             .onEach {
-                //Log.d(GpsStatusFragment.TAG, "Map location: ${it.toNotificationTitle()}")
                 onLocationChanged(it)
             }
             .launchIn(lifecycleScope)
@@ -252,28 +599,28 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     @ExperimentalCoroutinesApi
     private fun observeSensorFlow() {
         if (sensorFlow?.isActive == true) {
-            // If we're already observing updates, don't register again
             return
         }
-        // Observe locations via Flow as they are generated by the repository
         sensorFlow = repository.getSensorUpdates()
             .flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
             .onEach {
-                //Log.d(TAG, "Map sensor: orientation ${it.values[0]}, tilt ${it.values[1]}")
                 onOrientationChanged(it.values[0], it.values[1])
             }
             .launchIn(lifecycleScope)
     }
 
     private fun onLocationChanged(loc: Location) {
-        // Update real-time location on map
-        listener?.onLocationChanged(loc)
+        // Always update embedded OSM view if initialized
+        osmMap?.onLocationChanged(loc)
 
-        val latLng = LatLng(loc.latitude, loc.longitude)
+        // Update real-time location on Google Map (shifted to GCJ-02 in Mainland China if enabled)
+        val displayLoc = toGoogleLocation(loc)
+        listener?.onLocationChanged(displayLoc)
+
+        val latLng = LatLng(displayLoc.latitude, displayLoc.longitude)
         this.latLng = latLng
         val googleMap = map
         if (googleMap != null) {
-            // Get bounds for detection of real-time location within bounds
             val bounds = googleMap.projection.visibleRegion.latLngBounds
             if (!gotFix &&
                 (!bounds.contains(latLng) ||
@@ -291,9 +638,8 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
             }
             gotFix = true
             if (mapController!!.mode == MapConstants.MODE_ACCURACY && !mapController!!.allowGroundTruthChange() && mapController!!.groundTruthLocation != null) {
-                // Draw error line between ground truth and calculated position
-                val gt = MapUtils.makeLatLng(mapController!!.groundTruthLocation)
-                val current = MapUtils.makeLatLng(loc)
+                val gt = toGoogleLatLng(mapController!!.groundTruthLocation)
+                val current = toGoogleLatLng(loc)
                 if (errorLine == null) {
                     errorLine = googleMap.addPolyline(
                         PolylineOptions()
@@ -306,7 +652,6 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
                 }
             }
             if (mapController!!.mode == MapConstants.MODE_ACCURACY && lastLocation != null) {
-                // Draw line between this and last location
                 val drawn = drawPathLine(lastLocation!!, loc)
                 if (drawn) {
                     lastLocation = loc
@@ -319,20 +664,18 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     }
 
     private fun onOrientationChanged(orientation: Double, tilt: Double) {
-        // For performance reasons, only proceed if this fragment is visible
-        if (!userVisibleHint) {
+        if (isHidden || !isResumed) {
             return
         }
-        // Only proceed if map is not null and we're in MAP mode
+        if (useOsmLayer) {
+            osmMap?.onOrientationChanged(orientation)
+            return
+        }
         if (map == null || mapController!!.mode != MapConstants.MODE_MAP) {
             return
         }
         var mutableTilt = tilt
 
-        /*
-        If we have a location fix, and we have a preference to rotate the map based on sensors,
-        and the user hasn't touched the map lately, then do the map camera reposition
-        */
         if (latLng != null && rotate
             && (System.currentTimeMillis() - lastMapTouchTime
                     > MapConstants.MOVE_MAP_INTERACTION_THRESHOLD)
@@ -354,35 +697,25 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
                 .zoom((MapConstants.CAMERA_ANCHOR_ZOOM + mutableTilt / MapConstants.CAMERA_MAX_TILT).toFloat())
                 .target(
                     if (tiltEnabled) SphericalUtil.computeOffset(
-                        latLng,
+                        latLng!!,
                         offset,
                         orientation
-                    ) else latLng
+                    ) else latLng!!
                 ).build()
             map!!.moveCamera(CameraUpdateFactory.newCameraPosition(cameraPosition))
         }
     }
 
-    /**
-     * Maps V2 Location updates
-     */
     override fun activate(listener: OnLocationChangedListener) {
         this.listener = listener
     }
 
-    /**
-     * Maps V2 Location updates
-     */
     override fun deactivate() {
         listener = null
     }
 
     override fun onCameraChange(cameraPosition: CameraPosition) {
         if (System.currentTimeMillis() - lastMapTouchTime < MapConstants.MOVE_MAP_INTERACTION_THRESHOLD) {
-            /*
-            If the user recently interacted with the map (causing a camera change), extend the
-            touch time before automatic map movements based on sensors will kick in
-            */
             lastMapTouchTime = System.currentTimeMillis()
         }
         lastCameraPosition = cameraPosition
@@ -391,25 +724,22 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     override fun onMapClick(latLng: LatLng) {
         lastMapTouchTime = System.currentTimeMillis()
         if (mapController!!.mode != MapConstants.MODE_ACCURACY || !mapController!!.allowGroundTruthChange()) {
-            // Don't allow changes to the ground truth location, so don't pass taps to listener
             return
         }
+        // Convert tapped Google Maps coordinate from GCJ-02 back to true WGS-84 in Mainland China
+        val wgsLocation = fromGoogleLatLngToWgs84(latLng)
         if (map != null) {
-            addGroundTruthMarker(MapUtils.makeLocation(latLng))
+            addGroundTruthMarker(wgsLocation)
         }
-        if (onMapClickListener != null) {
-            val location = Location("OnMapClick")
-            location.latitude = latLng.latitude
-            location.longitude = latLng.longitude
-            onMapClickListener!!.onMapClick(location)
-        }
+        onMapClickListener?.onMapClick(wgsLocation)
     }
 
     override fun addGroundTruthMarker(location: Location) {
+        osmMap?.addGroundTruthMarker(location)
         if (map == null) {
             return
         }
-        val latLng = MapUtils.makeLatLng(location)
+        val latLng = toGoogleLatLng(location)
         if (groundTruthMarker == null) {
             groundTruthMarker = map!!.addMarker(
                 MarkerOptions()
@@ -421,42 +751,43 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         }
     }
 
+    override fun removeGroundTruthMarker() {
+        osmMap?.removeGroundTruthMarker()
+        groundTruthMarker?.remove()
+        groundTruthMarker = null
+        errorLine?.remove()
+        errorLine = null
+    }
+
     override fun onMapLongClick(latLng: LatLng) {
         lastMapTouchTime = System.currentTimeMillis()
     }
 
     override fun onMyLocationButtonClick(): Boolean {
         lastMapTouchTime = System.currentTimeMillis()
-        // Return false, so button still functions as normal
         return false
     }
 
-    /**
-     * Sets the listener that should receive map click events
-     * @param listener the listener that should receive map click events
-     */
     fun setOnMapClickListener(listener: OnMapClickListener?) {
         onMapClickListener = listener
     }
 
     private fun checkMapPreferences() {
         val settings = Application.prefs
-        if (map != null && mapController!!.mode == MapConstants.MODE_MAP) {
-            if (map!!.mapType !=
-                settings.getString(
-                    getString(R.string.pref_key_map_type),
-                    GoogleMap.MAP_TYPE_NORMAL.toString()
-                )
-                    ?.toInt() ?: GoogleMap.MAP_TYPE_NORMAL
-            ) {
-                map!!.mapType = settings.getString(
-                    getString(R.string.pref_key_map_type),
-                    GoogleMap.MAP_TYPE_NORMAL.toString()
-                )
-                    ?.toInt() ?: GoogleMap.MAP_TYPE_NORMAL
-            }
+        val newGcj02 = isGcj02CorrectionEnabledInPrefs()
+        val gcj02Changed = (newGcj02 != gcj02CorrectionEnabled)
+        gcj02CorrectionEnabled = newGcj02
+        if (gcj02Changed) {
+            refreshGoogleMapOverlaysForCoordinateMode()
+        }
+        val savedMapType = getSavedMapTypeValue()
+        if (mapController!!.mode == MapConstants.MODE_MAP) {
+            applySelectedMapType(savedMapType, showToast = false)
         } else if (map != null && mapController!!.mode == MapConstants.MODE_ACCURACY) {
-            map!!.mapType = GoogleMap.MAP_TYPE_SATELLITE
+            applySelectedMapType(savedMapType, showToast = false)
+            if (!useOsmLayer) {
+                map!!.mapType = GoogleMap.MAP_TYPE_SATELLITE
+            }
         }
         if (mapController!!.mode == MapConstants.MODE_MAP) {
             rotate = settings
@@ -464,29 +795,28 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
             tiltEnabled = settings.getBoolean(getString(R.string.pref_key_tilt_map_with_sensors), true)
         }
         val useDarkTheme =
-            Application.prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)
-        if (map != null && activity != null && useDarkTheme) {
-            map!!.setMapStyle(
-                MapStyleOptions.loadRawResourceStyle(
-                    activity, R.raw.dark_theme
-                )
-            )
+            Application.prefs.getBoolean(getString(R.string.pref_key_dark_theme), true)
+        if (map != null && activity != null) {
+            if (useDarkTheme) {
+                map!!.setMapStyle(MapStyleOptions.loadRawResourceStyle(requireActivity(), R.raw.dark_theme))
+            } else {
+                map!!.setMapStyle(null)
+            }
         }
     }
 
-    /**
-     * Draws a line on the map between the two locations if its greater than a threshold value defined
-     * by DRAW_LINE_THRESHOLD_METERS
-     * @param loc1
-     * @param loc2
-     */
     override fun drawPathLine(loc1: Location, loc2: Location): Boolean {
+        osmMap?.drawPathLine(loc1, loc2)
         if (loc1.distanceTo(loc2) < MapConstants.DRAW_LINE_THRESHOLD_METERS) {
             return false
         }
+        if (map == null) {
+            return false
+        }
+        rawPathSegments.add(Pair(Location(loc1), Location(loc2)))
         val line = map!!.addPolyline(
             PolylineOptions()
-                .add(MapUtils.makeLatLng(loc1), MapUtils.makeLatLng(loc2))
+                .add(toGoogleLatLng(loc1), toGoogleLatLng(loc2))
                 .color(Color.RED)
                 .width(2.0f)
                 .geodesic(true)
@@ -495,22 +825,19 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         return true
     }
 
-    /**
-     * Removes all path lines from the map
-     */
     override fun removePathLines() {
+        osmMap?.removePathLines()
         for (line in pathLines) {
             line.remove()
         }
         pathLines = ArrayList()
+        rawPathSegments.clear()
     }
 
     companion object {
         private const val TAG = "GpsMapFragment"
+        private const val MAP_TYPE_OSM_VALUE = "100"
 
-        /**
-         * Returns true if Google Play Services is available, false if it is not
-         */
         private val isGooglePlayServicesInstalled: Boolean
             get() = GoogleApiAvailability.getInstance()
                 .isGooglePlayServicesAvailable(Application.app) == ConnectionResult.SUCCESS

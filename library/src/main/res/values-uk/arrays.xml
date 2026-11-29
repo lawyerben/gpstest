@@ -31,6 +31,7 @@
 
     <!-- Let the user choose between map views -->
     <string-array name="map_type_entries">
+        <item>OSM</item>
         <item>Мапа</item>
         <item>Гібрид</item>
         <item>Супутник</item>

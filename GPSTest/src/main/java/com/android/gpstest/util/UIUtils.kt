@@ -206,7 +206,10 @@ internal object UIUtils {
                 0 -> activity.showDialog(
                     LibUIUtils.WHATSNEW_DIALOG
                 )
-                1 -> activity.startActivity(Intent(activity, HelpActivity::class.java))
+                1 -> {
+                    activity.startActivity(Intent(activity, HelpActivity::class.java))
+                    activity.overridePendingTransition(0, 0)
+                }
             }
         }
         return builder.create()

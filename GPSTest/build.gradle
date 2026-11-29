@@ -12,7 +12,7 @@ android {
         targetSdkVersion 36
         multiDexEnabled true
         // versionCode scheme - first two digits are minSdkVersion, last three digits are build number
-        versionCode 24101
+        versionCode 24110
         versionName "3.11.0"
 
         vectorDrawables.useSupportLibrary = true
@@ -89,7 +89,10 @@ android {
             }
 
             release {
-                // Nothing here
+                storeFile file("gpstest.debug.keystore")
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
             }
         }
     }
@@ -196,15 +199,15 @@ dependencies {
     kapt "com.google.dagger:hilt-compiler:$hilt_version"
 
     // Map (Google flavor only)
-    googleImplementation 'com.google.android.gms:play-services-maps:17.0.1'
+    googleImplementation 'com.google.android.gms:play-services-maps:18.2.0'
     // Calculating offset for camera target in map view (Google flavor only)
     googleImplementation 'com.google.maps.android:android-maps-utils:2.2.6'
     // Use suspend coroutines instead of callbacks (Google flavor only)
     googleImplementation 'com.google.maps.android:maps-ktx:3.1.0'
     // TrustedTime API for the Galileo OSNMA time check (Google flavor only)
     googleImplementation 'com.google.android.gms:play-services-time:16.0.1'
-    // OSM Droid (fdroid flavor only)
-    osmdroidImplementation 'org.osmdroid:osmdroid-android:6.1.11'
+    // MapLibre vector maps for HD OSM tiles, upright rotating labels, compass & dark mode (both flavors)
+    implementation 'org.maplibre.gl:android-sdk:11.13.5'
 
     //
     // Jetpack Compose for UI

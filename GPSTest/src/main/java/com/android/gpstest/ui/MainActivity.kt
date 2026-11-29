@@ -31,10 +31,13 @@ import android.preference.PreferenceManager
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.widget.CheckBox
 import android.widget.CompoundButton
-import android.widget.ProgressBar
+import androidx.appcompat.app.AppCompatDelegate
+import kotlin.math.abs
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
@@ -122,7 +125,19 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private var initialMinDistance: Float? = null
 
     private var shareDialogOpen = false
-    private var progressBar: ProgressBar? = null
+
+    // Horizontal swipe navigation across Sky -> Status -> Map -> Accuracy
+    private val swipePageOrder = listOf(
+        NavigationDrawerFragment.NAVDRAWER_ITEM_SKY,
+        NavigationDrawerFragment.NAVDRAWER_ITEM_STATUS,
+        NavigationDrawerFragment.NAVDRAWER_ITEM_MAP,
+        NavigationDrawerFragment.NAVDRAWER_ITEM_ACCURACY
+    )
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeTracking = false
+    private var swipeMultiTouch = false
+    private var swipeVelocityTracker: VelocityTracker? = null
     private var isServiceBound = false
     private var service: ForegroundOnlyLocationService? = null
 
@@ -158,8 +173,10 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     public override fun onCreate(savedInstanceState: Bundle?) {
         // Set theme
         if (darkTheme(app, prefs)) {
-            setTheme(R.style.AppTheme_Dark_NoActionBar)
             useDarkTheme = true
+        } else {
+            setTheme(R.style.AppTheme_NoActionBar)
+            useDarkTheme = false
         }
         super.onCreate(savedInstanceState)
         // Reset the activity title to make sure dynamic locale changes are shown
@@ -188,7 +205,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
             (benchmarkController as BenchmarkControllerImpl).hide()
         }
         setSupportActionBar(binding.toolbar)
-        progressBar = findViewById(R.id.progress_horizontal)
         setupNavigationDrawer()
         val serviceIntent = Intent(this, ForegroundOnlyLocationService::class.java)
         bindService(serviceIntent, foregroundOnlyServiceConnection, BIND_AUTO_CREATE)
@@ -304,6 +320,16 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     }
 
     private fun maybeRecreateApp() {
+        // Keep dark theme consistent immediately when returning from Settings
+        val currentDarkTheme = darkTheme(app, prefs)
+        if (this.useDarkTheme != currentDarkTheme) {
+            this.useDarkTheme = currentDarkTheme
+            AppCompatDelegate.setDefaultNightMode(
+                if (currentDarkTheme) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+            )
+            recreate()
+            return
+        }
         // If the set language has changed since we created the Activity (e.g., returning from Settings), recreate App
         if (prefs.contains(getString(R.string.pref_key_language))) {
             val currentLanguage = PreferenceUtils.getString(getString(R.string.pref_key_language), prefs)
@@ -476,12 +502,10 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
                     deleteAidingData()
                 }
             }
-            NavigationDrawerFragment.NAVDRAWER_ITEM_SETTINGS -> startActivity(
-                Intent(
-                    this,
-                    Preferences::class.java
-                )
-            )
+            NavigationDrawerFragment.NAVDRAWER_ITEM_SETTINGS -> {
+                startActivity(Intent(this, Preferences::class.java))
+                overridePendingTransition(0, 0)
+            }
             NavigationDrawerFragment.NAVDRAWER_ITEM_HELP -> showDialog(LibUIUtils.HELP_DIALOG)
             NavigationDrawerFragment.NAVDRAWER_ITEM_OPEN_SOURCE -> {
                 val i = Intent(Intent.ACTION_VIEW)
@@ -743,7 +767,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private fun gpsStart() {
         PreferenceUtils.saveTrackingStarted(true, prefs)
         service?.subscribeToLocationUpdates()
-        showProgressBar()
 
         // Observe flows
         observeLocationFlow()
@@ -782,7 +805,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
                 lastLocation = it
                 //Log.d(TAG, "Activity location: ${it.toNotificationTitle()}")
 
-                hideProgressBar()
 
                 // Reset the options menu to trigger updates to action bar menu items
                 invalidateOptionsMenu()
@@ -796,15 +818,8 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private fun observeGnssStates() {
         // Use ViewModel here to ensure that it's populated for fragments as well -
         // otherwise ViewModel is lazily initialized and we don't save TTFF if viewed later in Status (e.g., if started in Accuracy or Map)
-        val gnssStateObserver = Observer<FixState> { fixState ->
-            when (fixState) {
-                is FixState.Acquired -> hideProgressBar()
-                is FixState.NotAcquired -> if (isTrackingStarted(prefs)) showProgressBar()
-            }
-        }
-        signalInfoViewModel.fixState.observe(
-    this, gnssStateObserver
-        )
+        // Ensure ViewModel is initialized for fragments so TTFF is recorded even when starting on Sky/Map/Accuracy
+        signalInfoViewModel.fixState.observe(this) { }
     }
 
     @Synchronized
@@ -814,20 +829,95 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
 
         // Reset the options menu to trigger updates to action bar menu items
         invalidateOptionsMenu()
-        progressBar?.visibility = View.GONE
     }
 
-    private fun hideProgressBar() {
-        val p = progressBar
-        if (p != null) {
-            LibUIUtils.hideViewWithAnimation(p, LibUIUtils.ANIMATION_DURATION_SHORT_MS)
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        handleHorizontalPageSwipe(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun handleHorizontalPageSwipe(ev: MotionEvent) {
+        if (!::binding.isInitialized) return
+        if (binding.navDrawerLeftPane.isDrawerVisible(GravityCompat.START)) {
+            swipeTracking = false
+            return
         }
-    }
+        val currentIndex = swipePageOrder.indexOf(currentNavDrawerPosition)
+        if (currentIndex == -1) return
 
-    private fun showProgressBar() {
-        val p = progressBar
-        if (p != null) {
-            LibUIUtils.showViewWithAnimation(p, LibUIUtils.ANIMATION_DURATION_SHORT_MS)
+        val density = resources.displayMetrics.density
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.rawX
+                swipeDownY = ev.rawY
+                swipeMultiTouch = false
+                // Ignore touches on the top toolbar or inside the left drawer open bezel
+                val toolbarBottom = binding.toolbar.height + binding.toolbar.top
+                val leftBezelPx = 24f * density
+                swipeTracking = swipeDownY > toolbarBottom && swipeDownX > leftBezelPx
+                if (swipeTracking) {
+                    swipeVelocityTracker?.recycle()
+                    swipeVelocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Never trigger page swipe during two-finger zoom/rotate gestures
+                swipeMultiTouch = true
+                swipeTracking = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (swipeTracking && !swipeMultiTouch) {
+                    swipeVelocityTracker?.addMovement(ev)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (swipeTracking && !swipeMultiTouch) {
+                    swipeVelocityTracker?.addMovement(ev)
+                    swipeVelocityTracker?.computeCurrentVelocity(1000)
+                    val vx = swipeVelocityTracker?.xVelocity ?: 0f
+                    val dx = ev.rawX - swipeDownX
+                    val dy = ev.rawY - swipeDownY
+                    val isMapPage = currentNavDrawerPosition == NavigationDrawerFragment.NAVDRAWER_ITEM_MAP ||
+                            currentNavDrawerPosition == NavigationDrawerFragment.NAVDRAWER_ITEM_ACCURACY
+                    val screenWidth = resources.displayMetrics.widthPixels.toFloat()
+
+                    val shouldSwitch = if (!isMapPage) {
+                        abs(dx) > 72f * density && abs(dx) > abs(dy) * 1.5f
+                    } else {
+                        val edgeZone = 56f * density
+                        val startedNearLeftEdge = swipeDownX <= edgeZone + 24f * density && dx > 0
+                        val startedNearRightEdge = swipeDownX >= screenWidth - edgeZone && dx < 0
+                        val edgeSwipe = (startedNearLeftEdge || startedNearRightEdge) &&
+                                abs(dx) > 56f * density && abs(dx) > abs(dy) * 1.5f
+                        val fastFling = abs(dx) > 96f * density &&
+                                abs(dx) > abs(dy) * 2.2f &&
+                                abs(vx) > 1200f
+                        edgeSwipe || fastFling
+                    }
+
+                    if (shouldSwitch) {
+                        val targetIndex = if (dx < 0) currentIndex + 1 else currentIndex - 1
+                        if (targetIndex in swipePageOrder.indices) {
+                            val navDrawerFragment = supportFragmentManager
+                                .findFragmentById(R.id.navigation_drawer) as? NavigationDrawerFragment
+                            val targetItem = swipePageOrder[targetIndex]
+                            if (navDrawerFragment != null) {
+                                navDrawerFragment.selectItem(targetItem)
+                            } else {
+                                goToNavDrawerItem(targetItem)
+                            }
+                        }
+                    }
+                }
+                swipeTracking = false
+                swipeVelocityTracker?.recycle()
+                swipeVelocityTracker = null
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                swipeTracking = false
+                swipeVelocityTracker?.recycle()
+                swipeVelocityTracker = null
+            }
         }
     }
 

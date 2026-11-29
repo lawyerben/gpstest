@@ -26,6 +26,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build.VERSION
@@ -47,6 +48,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.core.app.ActivityCompat
 import androidx.core.view.ViewCompat
@@ -94,11 +96,18 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
     var chkAsNavMessages: CheckBoxPreference? = null
 
     public override fun onCreate(savedInstanceState: Bundle?) {
-        // Set theme
-        if (prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)) {
-            setTheme(R.style.AppTheme_Dark_NoActionBar)
+        // Set theme (Manifest already uses AppTheme.Dark.NoActionBar to prevent white flash)
+        val useDark = prefs.getBoolean(getString(R.string.pref_key_dark_theme), true)
+        if (!useDark) {
+            setTheme(R.style.AppTheme_NoActionBar)
+        } else {
+            window.setBackgroundDrawable(ColorDrawable(getColor(R.color.dark_background)))
         }
         super.onCreate(savedInstanceState)
+        if (useDark) {
+            listView?.setBackgroundColor(getColor(R.color.dark_background))
+            listView?.cacheColorHint = getColor(R.color.dark_background)
+        }
         addPreferencesFromResource(R.xml.preferences)
         actionBar?.title = title
         resetActivityTitle(this)
@@ -151,7 +160,11 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
         // Check Dark Theme
         chkDarkTheme = findPreference(getString(R.string.pref_key_dark_theme)) as CheckBoxPreference
         chkDarkTheme?.onPreferenceChangeListener =
-            OnPreferenceChangeListener { _: Preference?, _: Any? ->
+            OnPreferenceChangeListener { _: Preference?, newValue: Any? ->
+                val dark = (newValue as? Boolean) ?: false
+                AppCompatDelegate.setDefaultNightMode(
+                    if (dark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+                )
                 // Destroy and recreate Activity
                 recreate()
                 true
@@ -183,16 +196,19 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             mMapCategory.removePreference(checkBoxTiltMap)
         }
 
-        // Remove preference for setting map type if needed
+        // Remove preference for setting map type and GCJ-02 correction if needed
         if (BuildConfig.FLAVOR != "google") {
-            // We don't have tilt info or it's the OSM Droid flavor, so remove this preference
-            val checkBoxMapType = findPreference(
-                getString(R.string.pref_key_map_type)
-            ) as ListPreference
             val mMapCategory = findPreference(
                 getString(R.string.pref_key_map_category)
             ) as PreferenceCategory
-            mMapCategory.removePreference(checkBoxMapType)
+            val checkBoxMapType = findPreference(getString(R.string.pref_key_map_type))
+            if (checkBoxMapType != null) {
+                mMapCategory.removePreference(checkBoxMapType)
+            }
+            val checkBoxGcj02 = findPreference(getString(R.string.pref_key_china_gcj02_correction))
+            if (checkBoxGcj02 != null) {
+                mMapCategory.removePreference(checkBoxGcj02)
+            }
         }
 
         // Disable preferences for antenna info logging if it's not supported
@@ -279,11 +295,17 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(0, 0)
+    }
+
     override fun onResume() {
         super.onResume()
         changePreferenceSummary(getString(R.string.pref_key_preferred_distance_units_v2))
         changePreferenceSummary(getString(R.string.pref_key_preferred_speed_units_v2))
         changePreferenceSummary(getString(R.string.pref_key_language))
+        changePreferenceSummary(getString(R.string.pref_key_map_type))
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
@@ -308,6 +330,8 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             } else {
                 if (key.equals(getString(R.string.pref_key_language), ignoreCase = true)) {
                     // Change the preferred language description
+                    changePreferenceSummary(key)
+                } else if (key.equals(getString(R.string.pref_key_map_type), ignoreCase = true)) {
                     changePreferenceSummary(key)
                 }
             }
@@ -426,6 +450,15 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             for (i in values.indices) {
                 if (values[i] == language!!.value) {
                     language!!.summary = entries[i]
+                }
+            }
+        } else if (prefKey.equals(getString(R.string.pref_key_map_type), ignoreCase = true)) {
+            val mapTypePref = findPreference(getString(R.string.pref_key_map_type)) as? ListPreference ?: return
+            val values = app.resources.getStringArray(R.array.map_type_values)
+            val entries = app.resources.getStringArray(R.array.map_type_entries)
+            for (i in values.indices) {
+                if (values[i] == mapTypePref.value) {
+                    mapTypePref.summary = entries[i]
                 }
             }
         }

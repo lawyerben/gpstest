@@ -31,6 +31,7 @@
 
     <!-- Let the user choose between map views -->
     <string-array name="map_type_entries">
+        <item>OSM</item>
         <item>Vue carte</item>
         <item>Vue mixte</item>
         <item>Vue satellite</item>

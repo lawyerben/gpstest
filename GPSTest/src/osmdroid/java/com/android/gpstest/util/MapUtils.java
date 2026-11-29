@@ -17,41 +17,22 @@ package com.android.gpstest.util;
 
 import android.location.Location;
 
-import org.osmdroid.util.GeoPoint;
+import org.maplibre.android.geometry.LatLng;
 
 public class MapUtils {
 
-    /**
-     * Converts a latitude/longitude to a GeoPoint.
-     *
-     * @param lat The latitude.
-     * @param lon The longitude.
-     * @return A GeoPoint representing this latitude/longitude.
-     */
-    public static GeoPoint makeGeoPoint(double lat, double lon) {
-        return new GeoPoint(lat, lon);
+    public static LatLng makeLatLng(double lat, double lon) {
+        return new LatLng(lat, lon);
     }
 
-    /**
-     * Converts a Location to a GeoPoint.
-     *
-     * @param l Location to convert
-     * @return A GeoPoint representing this Location.
-     */
-    public static GeoPoint makeGeoPoint(Location l) {
-        return makeGeoPoint(l.getLatitude(), l.getLongitude());
+    public static LatLng makeLatLng(Location l) {
+        return makeLatLng(l.getLatitude(), l.getLongitude());
     }
 
-    /**
-     * Converts a GeoPoint to a Location.
-     *
-     * @param geoPoint LatLng to convert
-     * @return A Location representing this LatLng.
-     */
-    public static Location makeLocation(GeoPoint geoPoint) {
+    public static Location makeLocation(LatLng latLng) {
         Location l = new Location("FromLatLng");
-        l.setLatitude(geoPoint.getLatitude());
-        l.setLongitude(geoPoint.getLongitude());
+        l.setLatitude(latLng.getLatitude());
+        l.setLongitude(latLng.getLongitude());
         return l;
     }
 }
