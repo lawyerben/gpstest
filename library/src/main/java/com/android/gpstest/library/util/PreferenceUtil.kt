@@ -140,7 +140,7 @@ object PreferenceUtil {
     }
 
     fun darkTheme(context: Context, prefs: SharedPreferences): Boolean {
-        return prefs.getBoolean(context.getString(R.string.pref_key_dark_theme), false)
+        return prefs.getBoolean(context.getString(R.string.pref_key_dark_theme), true)
     }
 
     fun shareIncludeAltitude(context: Context, prefs: SharedPreferences): Boolean {

@@ -250,7 +250,7 @@ public class BenchmarkControllerImpl implements BenchmarkController {
     };
 
     public BenchmarkControllerImpl(AppCompatActivity activity, View v) {
-        if (Application.Companion.getPrefs().getBoolean(activity.getString(R.string.pref_key_dark_theme), false)) {
+        if (Application.Companion.getPrefs().getBoolean(activity.getString(R.string.pref_key_dark_theme), true)) {
             // Dark theme
             mChartTextColor = ContextCompat.getColor(activity, R.color.body_text_1_dark);
         } else {

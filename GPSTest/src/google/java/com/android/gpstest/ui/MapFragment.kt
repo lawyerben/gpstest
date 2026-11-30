@@ -464,7 +464,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
             tiltEnabled = settings.getBoolean(getString(R.string.pref_key_tilt_map_with_sensors), true)
         }
         val useDarkTheme =
-            Application.prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)
+            Application.prefs.getBoolean(getString(R.string.pref_key_dark_theme), true)
         if (map != null && activity != null && useDarkTheme) {
             map!!.setMapStyle(
                 MapStyleOptions.loadRawResourceStyle(

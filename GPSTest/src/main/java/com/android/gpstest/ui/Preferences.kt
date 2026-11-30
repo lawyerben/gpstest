@@ -95,7 +95,7 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
 
     public override fun onCreate(savedInstanceState: Bundle?) {
         // Set theme
-        if (prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)) {
+        if (prefs.getBoolean(getString(R.string.pref_key_dark_theme), true)) {
             setTheme(R.style.AppTheme_Dark_NoActionBar)
         }
         super.onCreate(savedInstanceState)
