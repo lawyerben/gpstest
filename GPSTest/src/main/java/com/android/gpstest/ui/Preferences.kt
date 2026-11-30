@@ -26,6 +26,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.content.pm.PackageManager
+import android.graphics.drawable.ColorDrawable
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build.VERSION
@@ -95,10 +96,17 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
 
     public override fun onCreate(savedInstanceState: Bundle?) {
         // Set theme
-        if (prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)) {
-            setTheme(R.style.AppTheme_Dark_NoActionBar)
+        val useDark = prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)
+        if (!useDark) {
+            setTheme(R.style.AppTheme_NoActionBar)
+        } else {
+            window.setBackgroundDrawable(ColorDrawable(getColor(R.color.dark_background)))
         }
         super.onCreate(savedInstanceState)
+        if (useDark) {
+            listView?.setBackgroundColor(getColor(R.color.dark_background))
+            listView?.cacheColorHint = getColor(R.color.dark_background)
+        }
         addPreferencesFromResource(R.xml.preferences)
         actionBar?.title = title
         resetActivityTitle(this)
@@ -277,6 +285,11 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             getString(R.string.osnma_import_failed, e.message ?: e.javaClass.simpleName)
         }
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(0, 0)
     }
 
     override fun onResume() {

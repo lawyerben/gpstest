@@ -16,6 +16,7 @@
 package com.android.gpstest.ui;
 
 import android.content.Context;
+import android.graphics.drawable.ColorDrawable;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -54,8 +55,11 @@ public class HelpActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Set theme
-        if (PreferenceUtil.INSTANCE.darkTheme(this, Application.Companion.getPrefs())) {
-            setTheme(R.style.AppTheme_Dark_NoActionBar);
+        boolean useDark = PreferenceUtil.INSTANCE.darkTheme(this, Application.Companion.getPrefs());
+        if (!useDark) {
+            setTheme(R.style.AppTheme_NoActionBar);
+        } else {
+            getWindow().setBackgroundDrawable(new ColorDrawable(getColor(R.color.dark_background)));
         }
         super.onCreate(savedInstanceState);
         LibUIUtils.resetActivityTitle(this);
@@ -151,6 +155,12 @@ public class HelpActivity extends AppCompatActivity {
      * @param item The menu item that was selected.
      * @return true if the item was handled, false otherwise.
      */
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == android.R.id.home) {

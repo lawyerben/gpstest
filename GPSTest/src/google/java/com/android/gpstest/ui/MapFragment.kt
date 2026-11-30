@@ -26,6 +26,7 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.coroutineScope
@@ -46,6 +47,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
+import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.GoogleMap.OnCameraChangeListener
 import com.google.android.gms.maps.GoogleMap.OnMapLongClickListener
 import com.google.android.gms.maps.GoogleMap.OnMyLocationButtonClickListener
@@ -92,6 +94,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private var lastLocation: Location? = null
     private var pathLines: MutableList<Polyline> = ArrayList()
     var mapController: MapViewModelController? = null
+    private var googleMapCover: View? = null
 
     // Repository of location data that the service will observe, injected via Hilt
     @Inject
@@ -105,11 +108,40 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private val trackingListener: SharedPreferences.OnSharedPreferenceChangeListener =
         PreferenceUtil.newStopTrackingListener ({ onGnssStopped() }, prefs)
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (PreferenceUtil.darkTheme(Application.app, prefs)) {
+            val args = arguments ?: Bundle()
+            if (!args.containsKey("MapOptions")) {
+                args.putParcelable("MapOptions", GoogleMapOptions().backgroundColor(Color.parseColor("#121212")))
+                arguments = args
+            }
+        }
+        super.onCreate(savedInstanceState)
+    }
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
         savedInstanceState: Bundle?
-    ): View? {
-        val v = super.onCreateView(inflater, container, savedInstanceState)
+    ): View {
+        val gMapView = super.onCreateView(inflater, container, savedInstanceState)
+        val initialDark = PreferenceUtil.darkTheme(Application.app, prefs)
+        val darkBg = Color.parseColor("#121212")
+        val v = FrameLayout(requireContext()).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (initialDark) setBackgroundColor(darkBg)
+            addView(gMapView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        val cover = View(requireContext()).apply {
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(darkBg)
+            elevation = 2f * resources.displayMetrics.density
+            visibility = if (initialDark) View.VISIBLE else View.GONE
+        }
+        googleMapCover = cover
+        v.addView(cover)
+        if (initialDark) {
+            cover.postDelayed({ revealGoogleMapCover() }, 3500L)
+        }
 
         lastLocation = null
 
@@ -195,6 +227,18 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         googleMap.setOnMapLongClickListener(mapFragment)
         googleMap.setOnMyLocationButtonClickListener(mapFragment)
         googleMap.uiSettings.isMapToolbarEnabled = false
+        googleMap.setOnMapLoadedCallback {
+            googleMapCover?.postDelayed({ revealGoogleMapCover() }, 200L)
+        }
+    }
+
+    private fun revealGoogleMapCover() {
+        val cover = googleMapCover ?: return
+        if (cover.visibility != View.VISIBLE) return
+        cover.animate().alpha(0f).setDuration(150L).withEndAction {
+            cover.visibility = View.GONE
+            cover.alpha = 1f
+        }.start()
     }
 
     @ExperimentalCoroutinesApi
@@ -354,10 +398,10 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
                 .zoom((MapConstants.CAMERA_ANCHOR_ZOOM + mutableTilt / MapConstants.CAMERA_MAX_TILT).toFloat())
                 .target(
                     if (tiltEnabled) SphericalUtil.computeOffset(
-                        latLng,
+                        latLng!!,
                         offset,
                         orientation
-                    ) else latLng
+                    ) else latLng!!
                 ).build()
             map!!.moveCamera(CameraUpdateFactory.newCameraPosition(cameraPosition))
         }
@@ -468,7 +512,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         if (map != null && activity != null && useDarkTheme) {
             map!!.setMapStyle(
                 MapStyleOptions.loadRawResourceStyle(
-                    activity, R.raw.dark_theme
+                    requireActivity(), R.raw.dark_theme
                 )
             )
         }

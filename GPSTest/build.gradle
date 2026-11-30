@@ -196,7 +196,7 @@ dependencies {
     kapt "com.google.dagger:hilt-compiler:$hilt_version"
 
     // Map (Google flavor only)
-    googleImplementation 'com.google.android.gms:play-services-maps:17.0.1'
+    googleImplementation 'com.google.android.gms:play-services-maps:18.2.0'
     // Calculating offset for camera target in map view (Google flavor only)
     googleImplementation 'com.google.maps.android:android-maps-utils:2.2.6'
     // Use suspend coroutines instead of callbacks (Google flavor only)

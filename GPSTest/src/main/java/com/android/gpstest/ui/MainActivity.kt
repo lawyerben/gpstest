@@ -158,8 +158,10 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     public override fun onCreate(savedInstanceState: Bundle?) {
         // Set theme
         if (darkTheme(app, prefs)) {
-            setTheme(R.style.AppTheme_Dark_NoActionBar)
             useDarkTheme = true
+        } else {
+            setTheme(R.style.AppTheme_NoActionBar)
+            useDarkTheme = false
         }
         super.onCreate(savedInstanceState)
         // Reset the activity title to make sure dynamic locale changes are shown
@@ -476,12 +478,10 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
                     deleteAidingData()
                 }
             }
-            NavigationDrawerFragment.NAVDRAWER_ITEM_SETTINGS -> startActivity(
-                Intent(
-                    this,
-                    Preferences::class.java
-                )
-            )
+            NavigationDrawerFragment.NAVDRAWER_ITEM_SETTINGS -> {
+                startActivity(Intent(this, Preferences::class.java))
+                overridePendingTransition(0, 0)
+            }
             NavigationDrawerFragment.NAVDRAWER_ITEM_HELP -> showDialog(LibUIUtils.HELP_DIALOG)
             NavigationDrawerFragment.NAVDRAWER_ITEM_OPEN_SOURCE -> {
                 val i = Intent(Intent.ACTION_VIEW)

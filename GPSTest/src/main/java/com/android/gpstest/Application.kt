@@ -37,9 +37,8 @@ class Application : MultiDexApplication() {
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
 
         // Set theme
-        if (prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)) {
-            setTheme(R.style.AppTheme_Dark)
-        }
+        val useDark = prefs.getBoolean(getString(R.string.pref_key_dark_theme), false)
+        setTheme(if (useDark) R.style.AppTheme_Dark else R.style.AppTheme)
     }
 
     override fun attachBaseContext(base: Context) {
