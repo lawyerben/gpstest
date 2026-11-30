@@ -97,7 +97,7 @@ public class NavigationDrawerFragment extends Fragment {
     protected static final int NAVDRAWER_ITEM_SEPARATOR_SPECIAL = -3;
 
     // Currently selected navigation drawer item (must be value of one of the constants above)
-    private int mCurrentSelectedPosition = NAVDRAWER_ITEM_STATUS;
+    private int mCurrentSelectedPosition = NAVDRAWER_ITEM_SKY;
 
     // titles for navdrawer items (indices must correspond to the above)
     private static final int[] NAVDRAWER_TITLE_RES_ID = new int[]{
@@ -186,7 +186,7 @@ public class NavigationDrawerFragment extends Fragment {
             Log.d(TAG, "Using position from savedInstanceState = " + mCurrentSelectedPosition);
         } else {
             // Try to get the saved position from preferences
-            mCurrentSelectedPosition = sp.getInt(STATE_SELECTED_POSITION, NAVDRAWER_ITEM_STATUS);
+            mCurrentSelectedPosition = sp.getInt(STATE_SELECTED_POSITION, NAVDRAWER_ITEM_SKY);
             Log.d(TAG, "Using position from preferences = " + mCurrentSelectedPosition);
         }
 
@@ -401,9 +401,9 @@ public class NavigationDrawerFragment extends Fragment {
     public void populateNavDrawer() {
         mNavDrawerItems.clear();
 
+        mNavDrawerItems.add(NAVDRAWER_ITEM_SKY);
         mNavDrawerItems.add(NAVDRAWER_ITEM_STATUS);
         mNavDrawerItems.add(NAVDRAWER_ITEM_MAP);
-        mNavDrawerItems.add(NAVDRAWER_ITEM_SKY);
         mNavDrawerItems.add(NAVDRAWER_ITEM_ACCURACY);
 
         mNavDrawerItems.add(NAVDRAWER_ITEM_SEPARATOR_SPECIAL);
