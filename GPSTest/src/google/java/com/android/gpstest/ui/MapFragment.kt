@@ -91,6 +91,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     private var groundTruthMarker: Marker? = null
     private var errorLine: Polyline? = null
     private var lastLocation: Location? = null
+    private var latestRawLocation: Location? = null
     private var pathLines: MutableList<Polyline> = ArrayList()
     private var rawPathSegments: MutableList<Pair<Location, Location>> = ArrayList()
     private var gcj02CorrectionEnabled: Boolean = true
@@ -115,6 +116,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
         val v = super.onCreateView(inflater, container, savedInstanceState)
 
         lastLocation = null
+        latestRawLocation = null
         gcj02CorrectionEnabled = isGcj02CorrectionEnabledInPrefs()
 
         Application.prefs.registerOnSharedPreferenceChangeListener(trackingListener)
@@ -270,6 +272,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
     }
 
     private fun onLocationChanged(loc: Location) {
+        latestRawLocation = loc
         // Update real-time location on map (shifted to GCJ-02 in Mainland China if enabled)
         val displayLoc = toGoogleLocation(loc)
         listener?.onLocationChanged(displayLoc)
@@ -477,7 +480,7 @@ class MapFragment : SupportMapFragment(), View.OnClickListener, LocationSource,
 
     private fun refreshGoogleMapOverlaysForCoordinateMode() {
         val googleMap = map ?: return
-        val currentLoc = lastLocation
+        val currentLoc = latestRawLocation ?: lastLocation
         if (currentLoc != null) {
             val displayLoc = toGoogleLocation(currentLoc)
             listener?.onLocationChanged(displayLoc)
