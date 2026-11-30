@@ -34,7 +34,6 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.CheckBox
 import android.widget.CompoundButton
-import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
@@ -122,7 +121,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private var initialMinDistance: Float? = null
 
     private var shareDialogOpen = false
-    private var progressBar: ProgressBar? = null
     private var isServiceBound = false
     private var service: ForegroundOnlyLocationService? = null
 
@@ -188,7 +186,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
             (benchmarkController as BenchmarkControllerImpl).hide()
         }
         setSupportActionBar(binding.toolbar)
-        progressBar = findViewById(R.id.progress_horizontal)
         setupNavigationDrawer()
         val serviceIntent = Intent(this, ForegroundOnlyLocationService::class.java)
         bindService(serviceIntent, foregroundOnlyServiceConnection, BIND_AUTO_CREATE)
@@ -743,7 +740,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private fun gpsStart() {
         PreferenceUtils.saveTrackingStarted(true, prefs)
         service?.subscribeToLocationUpdates()
-        showProgressBar()
 
         // Observe flows
         observeLocationFlow()
@@ -782,7 +778,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
                 lastLocation = it
                 //Log.d(TAG, "Activity location: ${it.toNotificationTitle()}")
 
-                hideProgressBar()
 
                 // Reset the options menu to trigger updates to action bar menu items
                 invalidateOptionsMenu()
@@ -796,15 +791,7 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
     private fun observeGnssStates() {
         // Use ViewModel here to ensure that it's populated for fragments as well -
         // otherwise ViewModel is lazily initialized and we don't save TTFF if viewed later in Status (e.g., if started in Accuracy or Map)
-        val gnssStateObserver = Observer<FixState> { fixState ->
-            when (fixState) {
-                is FixState.Acquired -> hideProgressBar()
-                is FixState.NotAcquired -> if (isTrackingStarted(prefs)) showProgressBar()
-            }
-        }
-        signalInfoViewModel.fixState.observe(
-    this, gnssStateObserver
-        )
+        signalInfoViewModel.fixState.observe(this) { }
     }
 
     @Synchronized
@@ -814,21 +801,6 @@ class MainActivity : AppCompatActivity(), NavigationDrawerCallbacks {
 
         // Reset the options menu to trigger updates to action bar menu items
         invalidateOptionsMenu()
-        progressBar?.visibility = View.GONE
-    }
-
-    private fun hideProgressBar() {
-        val p = progressBar
-        if (p != null) {
-            LibUIUtils.hideViewWithAnimation(p, LibUIUtils.ANIMATION_DURATION_SHORT_MS)
-        }
-    }
-
-    private fun showProgressBar() {
-        val p = progressBar
-        if (p != null) {
-            LibUIUtils.showViewWithAnimation(p, LibUIUtils.ANIMATION_DURATION_SHORT_MS)
-        }
     }
 
     private fun checkKeepScreenOn(settings: SharedPreferences) {
