@@ -31,6 +31,7 @@
 
     <!-- Let the user choose between map views -->
     <string-array name="map_type_entries">
+        <item>OSM</item>
         <item>지도 뷰</item>
         <item>하이브리드 뷰</item>
         <item>위성 뷰</item>

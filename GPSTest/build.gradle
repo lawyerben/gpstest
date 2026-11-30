@@ -205,6 +205,8 @@ dependencies {
     googleImplementation 'com.google.android.gms:play-services-time:16.0.1'
     // OSM Droid (fdroid flavor only)
     osmdroidImplementation 'org.osmdroid:osmdroid-android:6.1.11'
+    // MapLibre vector maps for OSM layer toggle in Google flavor
+    googleImplementation 'org.maplibre.gl:android-sdk:11.13.5'
 
     //
     // Jetpack Compose for UI

@@ -284,6 +284,7 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
         changePreferenceSummary(getString(R.string.pref_key_preferred_distance_units_v2))
         changePreferenceSummary(getString(R.string.pref_key_preferred_speed_units_v2))
         changePreferenceSummary(getString(R.string.pref_key_language))
+        changePreferenceSummary(getString(R.string.pref_key_map_type))
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
@@ -308,6 +309,8 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             } else {
                 if (key.equals(getString(R.string.pref_key_language), ignoreCase = true)) {
                     // Change the preferred language description
+                    changePreferenceSummary(key)
+                } else if (key.equals(getString(R.string.pref_key_map_type), ignoreCase = true)) {
                     changePreferenceSummary(key)
                 }
             }
@@ -426,6 +429,15 @@ class Preferences : PreferenceActivity(), OnSharedPreferenceChangeListener {
             for (i in values.indices) {
                 if (values[i] == language!!.value) {
                     language!!.summary = entries[i]
+                }
+            }
+        } else if (prefKey.equals(getString(R.string.pref_key_map_type), ignoreCase = true)) {
+            val mapTypePref = findPreference(getString(R.string.pref_key_map_type)) as? ListPreference ?: return
+            val values = app.resources.getStringArray(R.array.map_type_values)
+            val entries = app.resources.getStringArray(R.array.map_type_entries)
+            for (i in values.indices) {
+                if (values[i] == mapTypePref.value) {
+                    mapTypePref.summary = entries[i]
                 }
             }
         }
